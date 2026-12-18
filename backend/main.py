@@ -105,7 +105,7 @@ async def websocket_run(websocket: WebSocket, run_id: str):
         { "type": "agent_start",  "agent": "...", "timestamp": "..." }
         { "type": "agent_done",   "agent": "...", "output": {...}, "timestamp": "..." }
         { "type": "file_written", "path": "...", "content": "...", "timestamp": "..." }
-        { "type": "run_complete", "qa_passed": true, "files": {...}, "timestamp": "..." }
+        { "type": "run_complete", "qa_passed": true, "qa_available": true, "files": {...}, "timestamp": "..." }
         { "type": "run_error",    "message": "...", "timestamp": "..." }
     """
     await websocket.accept()
@@ -150,6 +150,7 @@ async def websocket_run(websocket: WebSocket, run_id: str):
         files_sent: set[str] = set()
         files_sent_content: dict[str, str] = {}  # path → content for DB persistence
         qa_passed = False  # set from the last QA report, never assumed
+        qa_available = True  # set from the last QA report; false means the type check never ran
 
         async for event in graph.astream_events(initial_state, version="v2"):
             kind = event.get("event")
@@ -188,6 +189,7 @@ async def websocket_run(websocket: WebSocket, run_id: str):
 
                 if name == "qa_tester" and output.get("qa_report") is not None:
                     qa_passed = bool(output["qa_report"].passed)
+                    qa_available = bool(getattr(output["qa_report"], "available", True))
 
                 # Emit file_written events for new files from programmer
                 if name == "gameplay_programmer" and "files" in output:
@@ -262,6 +264,7 @@ async def websocket_run(websocket: WebSocket, run_id: str):
         await _send(websocket, {
             "type": "run_complete",
             "qa_passed": qa_passed,
+            "qa_available": qa_available,
             "timestamp": _ts(),
         })
 

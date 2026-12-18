@@ -263,6 +263,10 @@ class QAReport(BaseModel):
     """Result of the QA/type-check pass on generated code."""
 
     passed: bool = Field(description="Whether the code compiled without errors")
+    available: bool = Field(
+        default=True,
+        description="Whether the type checker actually ran; false means the code is unverified, not clean",
+    )
     errors: list[str] = Field(default_factory=list, description="List of compilation or lint errors found")
     suggestions: list[str] = Field(default_factory=list, description="Improvement suggestions for the next iteration")
 

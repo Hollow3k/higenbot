@@ -507,67 +507,19 @@ def qa_tester_node(state: GraphState) -> dict:
             "errors": ["No files were generated."],
         }
 
-    # Write files to a temp directory and run tsc
-    with tempfile.TemporaryDirectory() as tmpdir:
-        for rel_path, content in files.items():
-            full_path = Path(tmpdir) / rel_path
-            full_path.parent.mkdir(parents=True, exist_ok=True)
-            full_path.write_text(content, encoding="utf-8")
+    report = run_qa_check(files)
 
-        # Check if tsconfig.json exists; if not, create a basic one
-        tsconfig_path = Path(tmpdir) / "tsconfig.json"
-        if not tsconfig_path.exists():
-            tsconfig_path.write_text(json.dumps({
-                "compilerOptions": {
-                    "target": "ES2020",
-                    "module": "ES2020",
-                    "lib": ["ES2020", "DOM"],
-                    "strict": True,
-                    "noEmit": True,
-                    "esModuleInterop": True,
-                    "skipLibCheck": True,
-                    "forceConsistentCasingInFileNames": True,
-                },
-                "include": ["src/**/*.ts"],
-            }, indent=2), encoding="utf-8")
-
-        # Run tsc --noEmit
-        try:
-            result = subprocess.run(
-                ["npx", "tsc", "--noEmit"],
-                cwd=tmpdir,
-                capture_output=True,
-                text=True,
-                timeout=60,
-                shell=True,
-            )
-            tsc_output = result.stdout + result.stderr
-            tsc_errors = [
-                line.strip()
-                for line in tsc_output.splitlines()
-                if line.strip() and "error TS" in line
-            ]
-        except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-            tsc_errors = [f"Failed to run tsc: {str(e)}"]
-
-    tsc_errors = structural_errors(files) + tsc_errors
-    passed = len(tsc_errors) == 0
-
-    # Generate suggestions via LLM if there are errors
-    suggestions = []
-    if not passed:
-        suggestions = [
-            "Fix the TypeScript compilation errors listed above",
-            "Ensure all variables are properly typed",
-            "Check for missing return types and undefined references",
-        ]
-
-    report = QAReport(passed=passed, errors=tsc_errors, suggestions=suggestions)
+    errors = list(report.errors)
+    if not report.available:
+        # The compiler never ran, so this is neither a pass nor a code failure.
+        errors.append(
+            "Type check unavailable: the compiler could not run, so this run was not verified."
+        )
 
     return {
         "qa_report": report,
         "retry_count": state.get("retry_count", 0) + 1,
-        "errors": tsc_errors if not passed else [],
+        "errors": errors,
     }
 
 
@@ -576,9 +528,17 @@ def qa_tester_node(state: GraphState) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def run_qa_check(files: dict[str, str]) -> QAReport:
-    """Run tsc --noEmit on a set of files and return a QAReport. Usable outside the graph."""
+    """Run tsc --noEmit on a set of files and return a QAReport. Usable outside the graph.
+
+    passed and available are separate answers:
+      passed     - the files compiled and passed the structural checks
+      available  - the compiler actually ran, so "no errors" means something
+    A missing or broken compiler is never reported as a pass.
+    """
     if not files:
         return QAReport(passed=False, errors=["No files provided"], suggestions=[])
+
+    structural = structural_errors(files)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         for rel_path, content in files.items():
@@ -608,25 +568,52 @@ def run_qa_check(files: dict[str, str]) -> QAReport:
                 cwd=tmpdir,
                 capture_output=True,
                 text=True,
-                timeout=60,
-                shell=True,
+                timeout=120,
             )
-            tsc_output = result.stdout + result.stderr
-            tsc_errors = [
-                line.strip()
-                for line in tsc_output.splitlines()
-                if line.strip() and "error TS" in line
-            ]
-        except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-            tsc_errors = [f"Failed to run tsc: {str(e)}"]
+        except FileNotFoundError as e:
+            return QAReport(
+                passed=False,
+                available=False,
+                errors=structural + [f"Type check unavailable: could not run npx tsc ({e})"],
+                suggestions=["Install Node.js and npx where the backend runs, then run QA again"],
+            )
+        except subprocess.TimeoutExpired:
+            return QAReport(
+                passed=False,
+                available=False,
+                errors=structural + ["Type check unavailable: tsc did not finish within 120 seconds"],
+                suggestions=["Run QA again, or give the compiler more time on a larger project"],
+            )
 
-    tsc_errors = structural_errors(files) + tsc_errors
-    passed = len(tsc_errors) == 0
+        output = (result.stdout or "") + (result.stderr or "")
+        tsc_errors = [
+            line.strip()
+            for line in output.splitlines()
+            if line.strip() and "error TS" in line
+        ]
+
+        if result.returncode == 0:
+            tsc_errors = []
+        elif not tsc_errors:
+            # Non-zero exit with nothing parseable: the compiler itself failed,
+            # so we do not know whether the code compiles.
+            return QAReport(
+                passed=False,
+                available=False,
+                errors=structural + [
+                    f"Type check unavailable: tsc exited with code {result.returncode} "
+                    "and printed no TypeScript errors"
+                ],
+                suggestions=["Check the QA environment; the compiler did not report on the code"],
+            )
+
+    errors = structural + tsc_errors
+    passed = len(errors) == 0
     suggestions = []
     if not passed:
         suggestions = ["Fix the TypeScript errors and try again"]
 
-    return QAReport(passed=passed, errors=tsc_errors, suggestions=suggestions)
+    return QAReport(passed=passed, available=True, errors=errors, suggestions=suggestions)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -634,7 +621,7 @@ def run_qa_check(files: dict[str, str]) -> QAReport:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def qa_router(state: GraphState) -> str:
-    """Route based on QA results: pass → END, fail → retry (up to 3 times)."""
+    """Route based on QA results: pass → END, fail → retry (up to 3 retries)."""
 
     qa_report = state.get("qa_report")
     retry_count = state.get("retry_count", 0)
@@ -642,8 +629,14 @@ def qa_router(state: GraphState) -> str:
     if qa_report and qa_report.passed:
         return "end"
 
-    if retry_count >= 3:
-        # Give up after 3 retries
+    # A missing or broken compiler cannot be fixed by the programmer, so a retry
+    # would only burn quota and still report nothing. Stop and surface it instead.
+    if qa_report is not None and not qa_report.available:
+        return "end"
+
+    # retry_count counts QA runs, so the first QA run leaves it at 1.
+    # Ending above 3 allows three programmer retries (QA runs 2, 3 and 4).
+    if retry_count > 3:
         return "end"
 
     return "retry"

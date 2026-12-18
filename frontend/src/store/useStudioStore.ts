@@ -169,9 +169,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               {
                 id: nextId(),
                 type: "info",
-                message: event.qa_passed
-                  ? "Build complete — QA passed"
-                  : "Build complete — QA failed",
+                message:
+                  event.qa_available === false
+                    ? "Build complete — type check unavailable"
+                    : event.qa_passed
+                      ? "Build complete — QA passed"
+                      : "Build complete — QA failed",
                 timestamp: event.timestamp,
               },
             ],

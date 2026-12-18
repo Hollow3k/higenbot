@@ -47,6 +47,8 @@ export interface FileWrittenEvent {
 export interface RunCompleteEvent {
   type: typeof WsMessageType.RunComplete;
   qa_passed: boolean;
+  /** false when the type checker never ran, so qa_passed means "unverified", not "clean" */
+  qa_available?: boolean;
   timestamp: string;
 }
 
