@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../providers/AuthProvider'
@@ -64,6 +64,11 @@ const examplePrompts = [
 
 const sectionLabel = 'text-xs uppercase tracking-[0.28em] text-sky-800 font-inter'
 
+// Staggered entrance: each element carries its own delay, and nothing starts
+// until the hero image is decoded so the text and the artwork land together.
+const revealDelay = (ms: number) => ({ '--reveal-delay': `${ms}ms` }) as CSSProperties
+const revealClass = (ready: boolean) => (ready ? 'reveal is-in' : 'reveal')
+
 function LandingPage() {
   const { signUp, signInWithPassword, signInWithGoogle, session, signOut } = useAuth()
   const navigate = useNavigate()
@@ -74,8 +79,60 @@ function LandingPage() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [heroReady, setHeroReady] = useState(false)
+  const heroImgRef = useRef<HTMLImageElement | null>(null)
 
   const isLoggedIn = !!session
+
+  useEffect(() => {
+    let cancelled = false
+    let fallbackId = 0
+    let revealId = 0
+
+    const reveal = () => {
+      if (cancelled) {
+        return
+      }
+      window.clearTimeout(fallbackId)
+      window.clearTimeout(revealId)
+      // One beat of breathing room so the hidden state paints before it moves.
+      revealId = window.setTimeout(() => {
+        if (!cancelled) {
+          setHeroReady(true)
+        }
+      }, 120)
+    }
+
+    const img = heroImgRef.current
+    const imageReady = new Promise<void>((resolve) => {
+      if (!img || img.complete) {
+        resolve()
+        return
+      }
+      img.addEventListener('load', () => resolve(), { once: true })
+      img.addEventListener('error', () => resolve(), { once: true })
+    })
+
+    // Fonts join the gate, but only briefly: if the 1 MB brand font is slow we
+    // reveal anyway rather than hold an empty hero back.
+    const fontsReady = document.fonts?.ready
+      ? Promise.race([
+          document.fonts.ready.then(() => undefined).catch(() => undefined),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 800)),
+        ])
+      : Promise.resolve()
+
+    Promise.all([imageReady, fontsReady]).then(reveal)
+
+    // Never leave the headline invisible if the image or a font stalls.
+    fallbackId = window.setTimeout(reveal, 3000)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(fallbackId)
+      window.clearTimeout(revealId)
+    }
+  }, [])
 
   const openAuth = (mode: AuthMode) => {
     setAuthMode(mode)
@@ -138,58 +195,72 @@ function LandingPage() {
 
   return (
     <main className="min-h-screen bg-white text-slate-900">
-      <section className="relative h-screen w-full overflow-hidden">
+      <section className="relative h-screen w-full overflow-hidden bg-[#8ad6fd]">
         <img
+          ref={heroImgRef}
           className="absolute inset-0 h-full w-full object-cover object-center"
-          src="/higen_landing.png"
+          src="/higen_landing-1600.webp"
+          srcSet="/higen_landing-1600.webp 1600w, /higen_landing-2560.webp 2560w"
+          sizes="100vw"
+          fetchPriority="high"
+          decoding="async"
           alt="Higen landing page background"
         />
         <div className="absolute inset-0 bg-linear-to-b from-sky-100/20 via-sky-100/10 to-slate-950/10" />
 
         <div className="relative z-10 h-full px-4 pb-16 pt-3 sm:px-6 lg:px-10 lg:pt-4">
-          <header className="absolute left-0 right-0 top-18 mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-10">
+          <header className="absolute inset-x-0 top-3 mx-auto w-full max-w-5xl px-4 sm:top-4 sm:px-6 lg:top-6 lg:px-10">
             <nav
-              className="grid grid-cols-[auto_auto_auto] justify-center items-baseline gap-x-32 text-[11px] uppercase tracking-[0.18em] text-slate-800/80 sm:text-xs"
+              className="flex items-center justify-center gap-6 text-[10px] uppercase tracking-[0.18em] text-slate-800/80 sm:gap-32 sm:text-xs"
               aria-label="Primary"
             >
-              <div className="flex items-center justify-start gap-32 pt-1 font-inter">
-                <a href="#features" className="transition hover:text-slate-950">
-                  Features
-                </a>
-              </div>
+              <a
+                href="#features"
+                className={`${revealClass(heroReady)} font-inter transition hover:text-slate-950`}
+                style={revealDelay(0)}
+              >
+                Features
+              </a>
 
               <a
                 href="/"
-                className="font-bm-hanna text-center text-[3.35rem] normal-case tracking-[0.01em] text-slate-950 sm:text-[3.7rem]"
+                className={`${revealClass(heroReady)} font-bm-hanna text-center text-[2.25rem] leading-none normal-case tracking-[0.01em] text-slate-950 sm:text-[2.6rem] lg:text-[2.85rem]`}
+                style={revealDelay(70)}
               >
                 Higenbot
               </a>
 
-              <div className="flex items-center justify-end gap-32 pt-1 font-inter">
-                <button
-                  type="button"
-                  onClick={handleNavAuth}
-                  className="whitespace-nowrap transition hover:text-slate-950"
-                >
-                  {isLoggedIn ? 'SIGN OUT' : 'LOGIN'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleNavAuth}
+                className={`${revealClass(heroReady)} whitespace-nowrap font-inter transition hover:text-slate-950`}
+                style={revealDelay(130)}
+              >
+                {isLoggedIn ? 'SIGN OUT' : 'LOGIN'}
+              </button>
             </nav>
           </header>
 
           <section className="flex min-h-[calc(100vh-5rem)] flex-col items-center justify-center px-2 pb-10 sm:px-6">
             <div className="max-w-screen text-center">
               <p className="font-baskerville text-[clamp(2rem,4.8vw,4.2rem)] font-bold italic leading-[1.08] tracking-[-0.03em] text-slate-950 drop-shadow-[0_1px_0_rgba(255,255,255,0.32)] sm:text-[clamp(2.3rem,4.2vw,4.6rem)]">
-                <span className="block">Every world begins as</span>
-                <span className="block">imagination, but only creation</span>
-                <span className="block">gives it a chance to exist.</span>
+                <span className={`${revealClass(heroReady)} block`} style={revealDelay(200)}>
+                  Every world begins as
+                </span>
+                <span className={`${revealClass(heroReady)} block`} style={revealDelay(300)}>
+                  imagination, but only creation
+                </span>
+                <span className={`${revealClass(heroReady)} block`} style={revealDelay(400)}>
+                  gives it a chance to exist.
+                </span>
               </p>
             </div>
 
             <button
               type="button"
               onClick={handleHeroCta}
-              className="mt-10 rounded-full border border-slate-900/20 bg-slate-950 px-8 py-3 text-[11px] uppercase tracking-[0.18em] font-inter text-white shadow-lg transition hover:bg-slate-800 sm:text-xs"
+              className={`${revealClass(heroReady)} mt-10 rounded-full border border-slate-900/20 bg-slate-950 px-8 py-3 text-[11px] uppercase tracking-[0.18em] font-inter text-white shadow-lg transition hover:bg-slate-800 sm:text-xs`}
+              style={revealDelay(560)}
             >
               {isLoggedIn ? 'ENTER STUDIO' : 'START NOW'}
             </button>

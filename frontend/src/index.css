@@ -3,7 +3,7 @@
 
 @font-face {
 	font-family: 'BM Hanna Pro';
-	src: url('/bm-hanna-pro.regular.ttf') format('truetype');
+	src: url('/bm-hanna-pro-latin.ttf') format('truetype');
 	font-weight: 400;
 	font-style: normal;
 	font-display: swap;
@@ -17,4 +17,39 @@
 
 body {
 	margin: 0;
+}
+
+/* Hero entrance: everything starts hidden and rises in once the hero image is
+   decoded, so the artwork and the text land together instead of the text
+   painting first over an empty background. */
+.reveal {
+	opacity: 0;
+	transform: translateY(22px);
+}
+
+.reveal.is-in {
+	animation: hero-rise 820ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms) forwards;
+}
+
+@keyframes hero-rise {
+	from {
+		opacity: 0;
+		transform: translateY(22px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.reveal {
+		opacity: 1;
+		transform: none;
+	}
+
+	.reveal.is-in {
+		animation: none;
+	}
 }
