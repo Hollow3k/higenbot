@@ -128,3 +128,25 @@ def test_the_creative_director_truncates_an_overlong_prompt(monkeypatch):
     state = {"user_prompt": "x" * (nodes.MAX_PROMPT_CHARS + 500)}
     nodes.creative_director_node(state)
     assert len(captured["prompt"]) < nodes.MAX_PROMPT_CHARS + 100
+
+
+# -- import-time behaviour -------------------------------------------------
+
+def test_the_llm_clients_are_built_lazily(monkeypatch):
+    """Importing the module must not need an API key (CI has none)."""
+    built = []
+
+    def fake_make_llm(*args, **kwargs):
+        built.append(args)
+        return object()
+
+    monkeypatch.setattr(nodes, "_make_llm", fake_make_llm)
+    llm = nodes._LazyLLM(1, 0.0, "low")
+    assert built == []
+    llm._get()
+    assert len(built) == 1
+
+
+def test_the_module_clients_are_lazy_proxies():
+    for client in (nodes.creative_llm, nodes.designer_llm, nodes.programmer_llm):
+        assert isinstance(client, nodes._LazyLLM)

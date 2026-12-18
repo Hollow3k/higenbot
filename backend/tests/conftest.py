@@ -15,14 +15,15 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-# Import-time settings. Dummy values only.
-os.environ.setdefault("OPENROUTER_API_KEY", "test-key-not-used")
-os.environ.setdefault("OPENROUTER_MODEL", "test/model")
-os.environ.setdefault("APP_ENV", "test")
-os.environ.setdefault("DATABASE_URL", "")
-os.environ.setdefault("SUPABASE_URL", "")
-os.environ.setdefault("SUPABASE_ANON_KEY", "")
-os.environ.setdefault("SUPABASE_JWT_SECRET", "")
+# Import-time settings. Dummy values only. Assigned, not defaulted: a variable
+# that exists but is empty in the runner's environment must not reach a client.
+os.environ["OPENROUTER_API_KEY"] = "test-key-not-used"
+os.environ["OPENROUTER_MODEL"] = "test/model"
+os.environ["APP_ENV"] = "test"
+os.environ["DATABASE_URL"] = ""
+os.environ["SUPABASE_URL"] = ""
+os.environ["SUPABASE_ANON_KEY"] = ""
+os.environ["SUPABASE_JWT_SECRET"] = ""
 
 import pytest  # noqa: E402
 

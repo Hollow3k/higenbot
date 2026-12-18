@@ -66,12 +66,37 @@ def _make_llm(max_tokens: int, temperature: float, effort: str, timeout: int = 2
     )
 
 
+class _LazyLLM:
+    """
+    A model client that is built the first time it is used.
+
+    Importing this module must not need an API key: the web app imports the
+    graph at startup, and a test or a CI run that imports it would otherwise
+    fail on a missing credential before any code runs.
+    """
+
+    def __init__(self, max_tokens: int, temperature: float, effort: str, timeout: int = 240):
+        self._args = (max_tokens, temperature, effort, timeout)
+        self._client = None
+
+    def _get(self) -> ChatOpenAI:
+        if self._client is None:
+            self._client = _make_llm(*self._args)
+        return self._client
+
+    def invoke(self, *args, **kwargs):
+        return self._get().invoke(*args, **kwargs)
+
+    def __getattr__(self, name: str):
+        return getattr(self._get(), name)
+
+
 # Creative Director: imaginative, so a higher temperature.
-creative_llm = _make_llm(CREATIVE_MAX_OUTPUT, 0.8, PLANNER_REASONING_EFFORT)
+creative_llm = _LazyLLM(CREATIVE_MAX_OUTPUT, 0.8, PLANNER_REASONING_EFFORT)
 # Game Designer: must produce consistent numbers, so a lower temperature.
-designer_llm = _make_llm(DESIGNER_MAX_OUTPUT, 0.5, PLANNER_REASONING_EFFORT)
+designer_llm = _LazyLLM(DESIGNER_MAX_OUTPUT, 0.5, PLANNER_REASONING_EFFORT)
 # Gameplay Programmer and the /ws/edit endpoint.
-programmer_llm = _make_llm(PROGRAMMER_MAX_OUTPUT, 0.2, PROGRAMMER_REASONING_EFFORT, timeout=420)
+programmer_llm = _LazyLLM(PROGRAMMER_MAX_OUTPUT, 0.2, PROGRAMMER_REASONING_EFFORT, timeout=420)
 
 _PROGRAMMER_REQUEST_LIMIT = 5
 _PROGRAMMER_REQUEST_WINDOW = 60.0
