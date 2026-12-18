@@ -164,14 +164,12 @@ export default function StudioPage() {
                   <CodeViewer />
                 </div>
 
-                {/* Right: preview + chat */}
-                <div className="flex flex-col w-1/2 border-l border-zinc-800">
+                {/* Right: preview + chat. The chat stays collapsed until it is
+                    asked for, so the game keeps the whole pane instead of
+                    giving up half of it to the edit box. */}
+                <div className="flex flex-col w-1/2 min-h-0 border-l border-zinc-800">
                   <PreviewPane />
-                  {runStatus === "done" && (
-                    <div className="h-64 border-t border-zinc-800">
-                      <ChatPane />
-                    </div>
-                  )}
+                  {runStatus === "done" && <ChatPane />}
                 </div>
               </div>
             )}

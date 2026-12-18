@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { AgentName, WsEvent } from "../types/ws";
-import { saveLocalProject } from "../lib/projectStorage";
+import { getLocalProject, saveLocalProject } from "../lib/projectStorage";
 
 export type RunStatus = "idle" | "connecting" | "running" | "done" | "error";
 
@@ -17,6 +17,8 @@ interface StudioState {
   currentAgent: AgentName | null;
   prompt: string;
   runId: string | null;
+  /** Server-side project id; the run id is what the socket needs, this is what the list uses. */
+  projectId: string | null;
 
   // Generated output
   files: Record<string, string>;
@@ -32,6 +34,7 @@ interface StudioState {
   // Actions
   setPrompt: (prompt: string) => void;
   setRunId: (runId: string) => void;
+  setProjectId: (projectId: string | null) => void;
   loadProject: (project: {
     id: string;
     prompt: string;
@@ -53,6 +56,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   currentAgent: null,
   prompt: "",
   runId: null,
+  projectId: null,
   files: {},
   selectedFile: null,
   log: [],
@@ -63,10 +67,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setRunId: (runId) => set({ runId }),
 
+  setProjectId: (projectId) => set({ projectId }),
+
   loadProject: (project) => {
     const filePaths = Object.keys(project.files);
     set({
       runId: project.id,
+      projectId: project.id,
       prompt: project.prompt,
       runStatus: project.status === "error" ? "error" : "done",
       files: project.files,
@@ -148,11 +155,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           };
 
         case "run_complete": {
-          // Save to localStorage
-          const { runId, prompt, files } = get();
-          if (runId && prompt) {
+          // Save to localStorage, under the project id the list links to.
+          const { runId, projectId, prompt, files } = get();
+          const localId = projectId ?? runId;
+          if (localId && prompt) {
             saveLocalProject({
-              id: runId,
+              id: localId,
               prompt,
               status: event.qa_passed ? "done" : "error",
               created_at: new Date().toISOString(),
@@ -177,16 +185,34 @@ export const useStudioStore = create<StudioState>((set, get) => ({
                       : "Build complete — QA failed",
                 timestamp: event.timestamp,
               },
+              ...(event.persisted === false
+                ? [
+                    {
+                      id: nextId(),
+                      type: "info" as const,
+                      message:
+                        "Kept in this browser only — the server could not store this project",
+                      timestamp: event.timestamp,
+                    },
+                  ]
+                : []),
             ],
           };
         }
 
         case "run_error": {
-          // Save error to localStorage
-          const { runId: rId, prompt: p } = get();
-          if (rId && p) {
+          // A socket error that lands after the run finished is noise: the
+          // outcome is already final, and treating it as a failure is what
+          // blanked a finished game's preview and its entry in the list.
+          if (state.runStatus === "done") return {};
+
+          // Record the failure, but never overwrite a project that already
+          // saved its files.
+          const { runId: rId, projectId: pId, prompt: p } = get();
+          const localId = pId ?? rId;
+          if (localId && p && !getLocalProject(localId)) {
             saveLocalProject({
-              id: rId,
+              id: localId,
               prompt: p,
               status: "error",
               created_at: new Date().toISOString(),
@@ -223,6 +249,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       currentAgent: null,
       prompt: "",
       runId: null,
+      projectId: null,
       files: {},
       selectedFile: null,
       log: [],

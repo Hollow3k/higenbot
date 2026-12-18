@@ -139,6 +139,20 @@ cp .env.example .env    # fill in your URLs
 npm run dev
 ```
 
+## Tests
+
+The backend has a pytest suite that runs without a database, an API key or the
+network: it covers file parsing and sanitizing, the token budgets, the QA gate
+and its compiler call, the WebSocket run contract, and the database URL handling.
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+CI runs the same command on every push (`.github/workflows/tests.yml`).
+
 ## Environment Variables
 
 ### Backend (.env)

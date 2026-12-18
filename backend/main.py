@@ -105,7 +105,8 @@ async def websocket_run(websocket: WebSocket, run_id: str):
         { "type": "agent_start",  "agent": "...", "timestamp": "..." }
         { "type": "agent_done",   "agent": "...", "output": {...}, "timestamp": "..." }
         { "type": "file_written", "path": "...", "content": "...", "timestamp": "..." }
-        { "type": "run_complete", "qa_passed": true, "qa_available": true, "files": {...}, "timestamp": "..." }
+        { "type": "run_complete", "qa_passed": true, "qa_available": true,
+          "persisted": true, "persist_error": null, "timestamp": "..." }
         { "type": "run_error",    "message": "...", "timestamp": "..." }
     """
     await websocket.accept()
@@ -222,49 +223,62 @@ async def websocket_run(websocket: WebSocket, run_id: str):
                 "Check the backend log for the [llm] lines, then try again."
             )
 
-        # Save generated files to database if we have a valid run_id
+        # Save generated files to the database when this run has a database id.
+        # A failure here is reported, never swallowed: silent persistence failures
+        # are why a finished game could vanish from the projects list.
+        persisted = False
+        persist_error: str | None = None
         try:
-            run_uuid = uuid.UUID(run_id)
-            sessionmaker = get_sessionmaker()
-            async with sessionmaker() as db:
-                # Check if this run exists in DB
-                run_result = await db.execute(
-                    select(GenerationRun).where(GenerationRun.id == run_uuid)
-                )
-                run = run_result.scalar_one_or_none()
+            run_uuid: uuid.UUID | None = uuid.UUID(run_id)
+        except ValueError:
+            # Local ids such as "run-1723..." have nothing to persist.
+            run_uuid = None
 
-                if run:
-                    # Update run status
-                    run.status = "done"
-                    run.completed_at = datetime.now(timezone.utc)
-
-                    # Save generated files
-                    for path, content in files_sent_content.items():
-                        db.add(GeneratedFile(
-                            id=uuid.uuid4(),
-                            run_id=run.id,
-                            path=path,
-                            content=content,
-                            version=1,
-                        ))
-
-                    # Update project status
-                    project_result = await db.execute(
-                        select(Project).where(Project.id == run.project_id)
+        if run_uuid is not None:
+            try:
+                sessionmaker = get_sessionmaker()
+                async with sessionmaker() as db:
+                    run_result = await db.execute(
+                        select(GenerationRun).where(GenerationRun.id == run_uuid)
                     )
-                    project = project_result.scalar_one_or_none()
-                    if project:
-                        project.status = "done"
+                    run = run_result.scalar_one_or_none()
 
-                    await db.commit()
-        except (ValueError, Exception):
-            # run_id might not be a valid UUID (e.g. test runs) — skip DB save
-            pass
+                    if run:
+                        run.status = "done"
+                        run.completed_at = datetime.now(timezone.utc)
+
+                        for path, content in files_sent_content.items():
+                            db.add(GeneratedFile(
+                                id=uuid.uuid4(),
+                                run_id=run.id,
+                                path=path,
+                                content=content,
+                                version=1,
+                            ))
+
+                        project_result = await db.execute(
+                            select(Project).where(Project.id == run.project_id)
+                        )
+                        project = project_result.scalar_one_or_none()
+                        if project:
+                            project.status = "done"
+
+                        await db.commit()
+                        persisted = True
+                    else:
+                        persist_error = f"No generation run row with id {run_id}"
+                        print(f"[db] {persist_error}", flush=True)
+            except Exception as exc:
+                persist_error = f"{type(exc).__name__}: {exc}"
+                print(f"[db] run {run_id} was not saved: {persist_error}", flush=True)
+                traceback.print_exc()
 
         await _send(websocket, {
             "type": "run_complete",
             "qa_passed": qa_passed,
             "qa_available": qa_available,
+            "persisted": persisted,
+            "persist_error": persist_error,
             "timestamp": _ts(),
         })
 
@@ -291,8 +305,8 @@ async def websocket_run(websocket: WebSocket, run_id: str):
                     if project:
                         project.status = "error"
                     await db.commit()
-        except Exception:
-            pass
+        except Exception as db_exc:
+            print(f"[db] could not mark run {run_id} as errored: {db_exc}", flush=True)
 
         try:
             await _send(websocket, {
