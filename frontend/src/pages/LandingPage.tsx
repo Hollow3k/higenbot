@@ -68,6 +68,8 @@ const sectionLabel = 'text-xs uppercase tracking-[0.28em] text-sky-800 font-inte
 // until the hero image is decoded so the text and the artwork land together.
 const revealDelay = (ms: number) => ({ '--reveal-delay': `${ms}ms` }) as CSSProperties
 const revealClass = (ready: boolean) => (ready ? 'reveal is-in' : 'reveal')
+// The nav comes last and only fades, so it does not compete with the hero text.
+const fadeClass = (ready: boolean) => (ready ? 'reveal-fade is-in' : 'reveal-fade')
 
 function LandingPage() {
   const { signUp, signInWithPassword, signInWithGoogle, session, signOut } = useAuth()
@@ -211,21 +213,20 @@ function LandingPage() {
         <div className="relative z-10 h-full px-4 pb-16 pt-3 sm:px-6 lg:px-10 lg:pt-4">
           <header className="absolute inset-x-0 top-3 mx-auto w-full max-w-5xl px-4 sm:top-4 sm:px-6 lg:top-6 lg:px-10">
             <nav
-              className="flex items-center justify-center gap-6 text-[10px] uppercase tracking-[0.18em] text-slate-800/80 sm:gap-32 sm:text-xs"
+              className={`${fadeClass(heroReady)} flex items-center justify-center gap-6 text-[10px] uppercase tracking-[0.18em] text-slate-800/80 sm:gap-32 sm:text-xs`}
+              style={revealDelay(900)}
               aria-label="Primary"
             >
               <a
                 href="#features"
-                className={`${revealClass(heroReady)} font-inter transition hover:text-slate-950`}
-                style={revealDelay(0)}
+                className="font-inter transition hover:text-slate-950"
               >
                 Features
               </a>
 
               <a
                 href="/"
-                className={`${revealClass(heroReady)} font-bm-hanna text-center text-[2.25rem] leading-none normal-case tracking-[0.01em] text-slate-950 sm:text-[2.6rem] lg:text-[2.85rem]`}
-                style={revealDelay(70)}
+                className="font-bm-hanna text-center text-[2.25rem] leading-none normal-case tracking-[0.01em] text-slate-950 sm:text-[2.6rem] lg:text-[2.85rem]"
               >
                 Higenbot
               </a>
@@ -233,8 +234,7 @@ function LandingPage() {
               <button
                 type="button"
                 onClick={handleNavAuth}
-                className={`${revealClass(heroReady)} whitespace-nowrap font-inter transition hover:text-slate-950`}
-                style={revealDelay(130)}
+                className="whitespace-nowrap font-inter transition hover:text-slate-950"
               >
                 {isLoggedIn ? 'SIGN OUT' : 'LOGIN'}
               </button>
