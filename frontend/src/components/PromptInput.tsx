@@ -4,7 +4,7 @@ import { useStudioWebSocket } from "../hooks/useStudioWebSocket";
 import { apiFetch } from "../lib/api";
 
 export function PromptInput() {
-  const { setPrompt, setRunId, startConnecting, runStatus } = useStudioStore();
+  const { setPrompt, setRunId, setProjectId, startConnecting, runStatus } = useStudioStore();
   const { connect } = useStudioWebSocket();
   const [input, setInput] = useState("");
 
@@ -21,6 +21,7 @@ export function PromptInput() {
 
     // Try to create a project via API (will fail gracefully if not authed/no DB)
     let runId = `run-${Date.now()}`;
+    setProjectId(null);
     try {
       const res = await apiFetch("/api/projects/", {
         method: "POST",
@@ -29,6 +30,8 @@ export function PromptInput() {
       if (res.ok) {
         const data = await res.json();
         runId = data.run_id;
+        // The list links to the project id, not the run id the socket needs.
+        setProjectId(data.project_id ?? null);
       }
     } catch {
       // Fall through with generated runId — works without DB

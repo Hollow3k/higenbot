@@ -80,7 +80,7 @@ export function PreviewPane() {
   }
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       <div className="flex items-center px-3 py-1.5 border-b border-zinc-800 bg-zinc-900/50">
         <span className="text-[10px] uppercase tracking-wider text-zinc-500">
           Preview

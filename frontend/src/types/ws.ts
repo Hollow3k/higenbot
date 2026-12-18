@@ -49,6 +49,10 @@ export interface RunCompleteEvent {
   qa_passed: boolean;
   /** false when the type checker never ran, so qa_passed means "unverified", not "clean" */
   qa_available?: boolean;
+  /** false when the server could not store the run; the game exists only in this browser */
+  persisted?: boolean;
+  /** why the server could not store the run, when it could not */
+  persist_error?: string | null;
   timestamp: string;
 }
 
